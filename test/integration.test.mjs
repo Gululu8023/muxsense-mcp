@@ -320,18 +320,21 @@ test('request cancellation while waiting for consent prevents reads and network 
   await new Promise(r => setTimeout(r, 150)); assert.equal(f.calls.length, 0);
 });
 
-test('configuration and URL policy refuse traversal, credential URLs, insecure remote and reserved ranges', () => {
+test('configuration and URL policy refuse traversal, credential URLs and unsafe storage destinations', () => {
   for (const env of [
     { VIDEO_CREATE_PATH: '../outside' }, { VIDEO_READ_PATH: 'https://evil/{video_id}' },
     { VIDEO_COMPLETE_PATH: '/media/{video_id}/complete' }, { GATEWAY_BASE_URL: 'https://user:pass@example.com/v1' },
-    { GATEWAY_BASE_URL: 'http://example.com/v1' }, { MAX_CLIP_SECONDS: '61' },
+    { GATEWAY_BASE_URL: 'ftp://example.com/v1' }, { MAX_CLIP_SECONDS: '61' },
   ]) assert.throws(() => loadConfig(env));
   for (const url of ['https://127.0.0.1/u', 'https://10.0.0.1/u', 'https://[::ffff:127.0.0.1]/u', 'https://[2002:a00:1::]/u', 'https://user:pass@example.com/u', 'http://example.com/u'])
     assert.throws(() => validateDestination(new URL(url), true));
   assert.throws(() => uploadHeaders({ host: 'evil' }, 'video/mp4'));
   assert.doesNotThrow(() => validateDestination(new URL('https://10.0.0.1/v1')));
   assert.doesNotThrow(() => validateDestination(new URL('https://private-gateway.internal/v1')));
-  assert.throws(() => validateDestination(new URL('http://10.0.0.1/v1')));
+  for (const url of ['http://example.com/v1', 'http://10.0.0.1/v1', 'http://private-gateway.internal/v1', 'http://localhost:8080/v1', 'http://127.0.0.1:8080/v1', 'http://[::1]:8080/v1']) {
+    assert.doesNotThrow(() => loadConfig({ GATEWAY_BASE_URL: url }));
+    assert.doesNotThrow(() => validateDestination(new URL(url)));
+  }
 });
 
 test('custom relative paths retain the configured base prefix', async t => {

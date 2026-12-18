@@ -19,10 +19,10 @@ MuxSense 是独立的本地 MCP 服务，让支持多模态输入的 AI 客户�
 在客户端中添加名为 `muxsense` 的本地 MCP 服务。使用 npm 时，请将以下命令填入客户端的启动设置。
 
 ```sh
-npx -y muxsense-mcp@0.1.0-beta.1
+npx -y muxsense-mcp@0.1.0-beta.2
 ```
 
-使用 pnpm 时，可将启动命令换为 `pnpm dlx muxsense-mcp@0.1.0-beta.1`。两种方式均由客户端启动进程，通过标准输入输出交换消息，无需单独启动后台服务。请先在[项目发行页](https://github.com/Gululu8023/muxsense-mcp/releases)核对版本。若软件源中找不到该版本，可[从源码运行](#从源码运行)。
+使用 pnpm 时，可将启动命令换为 `pnpm dlx muxsense-mcp@0.1.0-beta.2`。两种方式均由客户端启动进程，通过标准输入输出交换消息，无需单独启动后台服务。请先在[项目发行页](https://github.com/Gululu8023/muxsense-mcp/releases)核对版本。若软件源中找不到该版本，可[从源码运行](#从源码运行)。
 
 仅使用音频时，配置启动命令和参数即可。重启客户端后，确认工具列表中有 `audio_read`，再提供 MuxSense 所在设备可访问的本地绝对路径。以下示例使用 Windows 路径。
 
@@ -36,7 +36,7 @@ npx -y muxsense-mcp@0.1.0-beta.1
 
 **请妥善保管密钥。** MuxRelay 默认生成的 MuxSense 配置包含完整的 Client Key，即使 Codex 已开启「登录时输入密钥」。请勿分享或提交含密钥的文件。可在复制前切换为环境变量模式。
 
-视频功能需要网关地址和 Client Key。使用 MuxRelay 时，网关还须有具备视频访问权限的 OpenAI OAuth 账号。上游账号由网关管理，客户端只需提供网关密钥。
+视频功能需要网关地址和 Client Key。显式配置的网关无论公网、内网、域名还是本机均支持 HTTP 和 HTTPS。使用 MuxRelay 时，网关还须有具备视频访问权限的 OpenAI OAuth 账号。上游账号由网关管理，客户端只需提供网关密钥。
 
 ### Codex 配置（TOML）
 
@@ -45,7 +45,7 @@ npx -y muxsense-mcp@0.1.0-beta.1
 ```toml
 [mcp_servers.muxsense]
 command = "npx"
-args = ["-y", "muxsense-mcp@0.1.0-beta.1"]
+args = ["-y", "muxsense-mcp@0.1.0-beta.2"]
 startup_timeout_sec = 30
 tool_timeout_sec = 300
 env_vars = ["GATEWAY_API_KEY"]
@@ -64,7 +64,7 @@ GATEWAY_MODEL = "gpt-6.3-astra"
   "mcpServers": {
     "muxsense": {
       "command": "npx",
-      "args": ["-y", "muxsense-mcp@0.1.0-beta.1"],
+      "args": ["-y", "muxsense-mcp@0.1.0-beta.2"],
       "env": {
         "GATEWAY_BASE_URL": "https://gateway.example/v1",
         "GATEWAY_API_KEY": "YOUR_MUXRELAY_CLIENT_KEY",
@@ -75,7 +75,7 @@ GATEWAY_MODEL = "gpt-6.3-astra"
 }
 ```
 
-**Windows** 下如需通过命令解释器启动 npm，请将上述示例中的 `command` 改为 `"cmd"`，将 `args` 改为 `["/d", "/c", "npx", "-y", "muxsense-mcp@0.1.0-beta.1"]`。其他配置保持不变。
+**Windows** 下如需通过命令解释器启动 npm，请将上述示例中的 `command` 改为 `"cmd"`，将 `args` 改为 `["/d", "/c", "npx", "-y", "muxsense-mcp@0.1.0-beta.2"]`。其他配置保持不变。
 
 ## 分析视频
 

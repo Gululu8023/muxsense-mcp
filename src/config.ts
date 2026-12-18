@@ -39,7 +39,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     try { gateway = new URL(env.GATEWAY_BASE_URL); } catch { fail('Invalid GATEWAY_BASE_URL.'); }
     if (gateway.username || gateway.password || gateway.search || gateway.hash
         || !['https:', 'http:'].includes(gateway.protocol)) fail('Invalid GATEWAY_BASE_URL.');
-    if (gateway.protocol !== 'https:' && !isLoopbackHost(gateway.hostname)) fail('Gateway requires HTTPS except on loopback.');
     gateway.pathname = gateway.pathname.replace(/\/+$/, '') + '/';
   }
   if (env.GATEWAY_API_KEY) {

@@ -43,7 +43,9 @@ function publicAddress(address: string): boolean {
 
 export function validateDestination(url: URL, storage = false, allowHttpStorageLoopback = false): void {
   const loopback = (!storage || allowHttpStorageLoopback) && isLoopbackHost(url.hostname);
-  if (url.username || url.password || url.hash || (url.protocol !== 'https:' && !(loopback && url.protocol === 'http:')))
+  // Explicit gateways accept HTTP(S); signed storage keeps its HTTPS and public-address policy.
+  const supportedProtocol = url.protocol === 'https:' || url.protocol === 'http:' && (!storage || loopback);
+  if (url.username || url.password || url.hash || !supportedProtocol)
     fail('Unsafe network destination refused.');
   const host = url.hostname.replace(/^\[|\]$/g, '');
   if (storage && isIP(host) && !publicAddress(host) && !loopback) fail('Unsafe network destination refused.');
@@ -79,8 +81,8 @@ export async function requestBytes(url: URL, spec: RequestSpec, config: Config, 
   const host = url.hostname.replace(/^\[|\]$/g, '');
   const addresses = await raceAbort(lookup(host, { all: true, verbatim: true }), signal).catch(remoteFailure);
   const loopback = (!spec.storage || allowHttpStorageLoopback) && isLoopbackHost(url.hostname);
-  // The configured gateway is an explicit trust decision and may use private
-  // HTTPS DNS. Only dynamically supplied storage targets require public IPs.
+  // The explicitly configured gateway may use HTTP or HTTPS on public or private
+  // networks. Only dynamically supplied storage targets require public IPs.
   if (!addresses.length || (spec.storage && addresses.some(({ address }) => !publicAddress(address) && !(loopback && isLoopbackHost(address)))))
     fail('Unsafe network destination refused.');
   const pinned = addresses[0]!;

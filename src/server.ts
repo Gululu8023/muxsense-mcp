@@ -18,7 +18,7 @@ export interface ServerOptions {
 
 export function createServer(config: Config = loadConfig(), options: ServerOptions = {}): McpServer {
   const gateway = new Gateway(config, options.allowHttpStorageLoopback);
-  const server = new McpServer({ name: 'muxsense-mcp', version: '0.1.0-beta.1' }, {
+  const server = new McpServer({ name: 'muxsense-mcp', version: '0.1.0-beta.2' }, {
     instructions: [
       'Use audio_read to read original local audio after human approval.',
       ...(gateway.enabled ? ['Use video_get_metadata to upload original video and obtain official metadata, then video_view to read frames/audio. Resume processing with video_id only, without reuploading. Read video in segments of at most 60 seconds and 60 frames.'] : []),

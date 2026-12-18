@@ -11,7 +11,7 @@
   "mcpServers": {
     "muxsense": {
       "command": "npx",
-      "args": ["-y", "muxsense-mcp@0.1.0-beta.1"]
+      "args": ["-y", "muxsense-mcp@0.1.0-beta.2"]
     }
   }
 }
@@ -24,7 +24,7 @@
 ```toml
 [mcp_servers.muxsense]
 command = "cmd"
-args = ["/d", "/c", "npx", "-y", "muxsense-mcp@0.1.0-beta.1"]
+args = ["/d", "/c", "npx", "-y", "muxsense-mcp@0.1.0-beta.2"]
 startup_timeout_sec = 30
 tool_timeout_sec = 300
 env_vars = ["GATEWAY_API_KEY"]
@@ -44,7 +44,7 @@ MuxSense 从进程环境读取配置，不自动加载 `.env` 或查找客户端
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `GATEWAY_BASE_URL` | 未设置 | 使用 HTTPS。仅 `localhost`、`127.0.0.1`、`[::1]` 可使用 HTTP。保留路径前缀，地址不得包含用户名、密码、查询参数或片段。 |
+| `GATEWAY_BASE_URL` | 未设置 | 公网、内网、域名和本机网关均支持 HTTP 或 HTTPS。保留路径前缀，地址不得包含用户名、密码、查询参数或片段。 |
 | `GATEWAY_API_KEY` | 未设置 | 网关 Client Key，长度为 1 至 8192 个不含空白的可打印 ASCII 字符。仅向网关发送。 |
 | `GATEWAY_MODEL` | `gpt-6.3-astra` | 创建视频时使用的模型名称，长度为 1 至 200 个字符，允许 ASCII 字母、数字和 `._:/-`。 |
 | `VIDEO_CREATE_PATH` | `media/videos` | 创建上传凭据的相对路径。 |
@@ -67,5 +67,5 @@ MuxSense 从进程环境读取配置，不自动加载 `.env` 或查找客户端
 
 - 客户端的工具调用时限应覆盖人工确认、上传和轮询所需的总时间。可缩短轮询时限，收到 `processing` 后再使用 `video_id` 查询进度。
 - Base64 编码会使媒体体积增加约三分之一。若客户端无法接收完整响应，可缩短视频片段或降低帧率。独立音频须能装入单次 MCP 响应。
-- 显式配置的 HTTPS 网关可以使用内网地址。网关返回的签名存储地址必须使用 HTTPS 并解析到公网地址。MuxSense 对每次连接固定解析结果，校验证书，拒绝重定向。
+- 显式配置的网关无论公网、内网、域名还是本机均支持 HTTP 和 HTTPS。网关返回的签名存储地址必须使用 HTTPS 并解析到公网地址。MuxSense 对每次连接固定解析结果，校验证书，拒绝重定向。
 - 上传请求头仅允许与文件类型一致的 `content-type`、`content-md5`、`digest`、`x-amz-*`、`x-goog-*` 和 `x-ms-*`。Azure Blob 地址未提供 `x-ms-blob-type` 时，MuxSense 会补充 `BlockBlob`。上传不会转发网关鉴权信息、Cookie 或客户端提供的 Host 头。

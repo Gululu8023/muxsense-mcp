@@ -19,10 +19,10 @@ Use **Node.js 22.16 or later** and an MCP client that supports stdio and **form 
 Add a local MCP server named `muxsense` to your client. For npm, use the following launch command.
 
 ```sh
-npx -y muxsense-mcp@0.1.0-beta.1
+npx -y muxsense-mcp@0.1.0-beta.2
 ```
 
-With pnpm, use `pnpm dlx muxsense-mcp@0.1.0-beta.1`. Your client launches the server and communicates over stdio. Check the version against the [project releases](https://github.com/Gululu8023/muxsense-mcp/releases) before running it. If your registry lacks that version, [run from source](#run-from-source).
+With pnpm, use `pnpm dlx muxsense-mcp@0.1.0-beta.2`. Your client launches the server and communicates over stdio. Check the version against the [project releases](https://github.com/Gululu8023/muxsense-mcp/releases) before running it. If your registry lacks that version, [run from source](#run-from-source).
 
 For audio alone, the command and arguments are sufficient. Restart the client, check that `audio_read` appears in the tool list, and supply an absolute path accessible on the machine running MuxSense.
 
@@ -36,7 +36,7 @@ In the MuxRelay admin console or key usage page, open **Use key** and select **M
 
 **Protect your Client Key.** MuxRelay includes the full key in the generated MCP configuration by default, even when Codex prompts for a key at login. Keep that file private or select environment variable mode before copying.
 
-Video requires the gateway API base URL and a Client Key. The MuxRelay operator must provide an OpenAI OAuth account with video access. Upstream account credentials stay on the gateway.
+Video requires the gateway API base URL and a Client Key. The explicitly configured gateway supports HTTP and HTTPS on public or private networks, including domain names and local addresses. The MuxRelay operator must provide an OpenAI OAuth account with video access. Upstream account credentials stay on the gateway.
 
 ### Codex (TOML)
 
@@ -45,7 +45,7 @@ Merge the following into `~/.codex/config.toml`. Replace the example URL, keepin
 ```toml
 [mcp_servers.muxsense]
 command = "npx"
-args = ["-y", "muxsense-mcp@0.1.0-beta.1"]
+args = ["-y", "muxsense-mcp@0.1.0-beta.2"]
 startup_timeout_sec = 30
 tool_timeout_sec = 300
 env_vars = ["GATEWAY_API_KEY"]
@@ -64,7 +64,7 @@ Use this example for clients that support `mcpServers`. Replace the example URL 
   "mcpServers": {
     "muxsense": {
       "command": "npx",
-      "args": ["-y", "muxsense-mcp@0.1.0-beta.1"],
+      "args": ["-y", "muxsense-mcp@0.1.0-beta.2"],
       "env": {
         "GATEWAY_BASE_URL": "https://gateway.example/v1",
         "GATEWAY_API_KEY": "YOUR_MUXRELAY_CLIENT_KEY",
@@ -75,7 +75,7 @@ Use this example for clients that support `mcpServers`. Replace the example URL 
 }
 ```
 
-On **Windows**, if the client needs a command shell to launch npm, set `command` to `"cmd"` and `args` to `["/d", "/c", "npx", "-y", "muxsense-mcp@0.1.0-beta.1"]` in either example. Leave the other settings unchanged.
+On **Windows**, if the client needs a command shell to launch npm, set `command` to `"cmd"` and `args` to `["/d", "/c", "npx", "-y", "muxsense-mcp@0.1.0-beta.2"]` in either example. Leave the other settings unchanged.
 
 ## Analyze a video
 
