@@ -1,0 +1,20 @@
+{
+  "name": "muxsense-mcp",
+  "version": "0.1.0-beta.1",
+  "description": "Consent-first audio and gateway video tools for MCP clients",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": { "node": ">=22.16.0" },
+  "bin": { "muxsense-mcp": "dist/cli.js" },
+  "files": ["dist", "README.md", "README.zh-CN.md", "docs", "LICENSE"],
+  "repository": { "type": "git", "url": "git+https://github.com/Gululu8023/muxsense-mcp.git" },
+  "homepage": "https://github.com/Gululu8023/muxsense-mcp#readme",
+  "bugs": "https://github.com/Gululu8023/muxsense-mcp/issues",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "prepack": "npm run build"
+  },
+  "dependencies": { "@modelcontextprotocol/sdk": "^1.32.3", "zod": "^4.6.7" },
+  "devDependencies": { "@types/node": "^22.19.0", "typescript": "~5.9.3" }
+}
