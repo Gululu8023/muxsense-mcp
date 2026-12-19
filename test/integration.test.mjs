@@ -22,7 +22,7 @@ async function setup(t, { configured = true, interactive = true, env = {}, appro
   await writeFile(audio, wav); await writeFile(video, mp4);
   const calls = [];
   const prompts = [];
-  const behavior = { status: ['ready'], metadata: { duration_seconds: 20, source: 'official-fake' }, completeBody: undefined, read: undefined, create: undefined, uploadStatus: 200, completeStatus: 200, delayComplete: 0, redirectCreate: false, onUpload: undefined };
+  const behavior = { status: ['ready'], metadata: { duration_seconds: 20, source: 'official-fake' }, completeBody: undefined, read: undefined, create: undefined, uploadStatus: 200, completeStatus: 200, readStatus: 200, delayComplete: 0, redirectCreate: false, onUpload: undefined };
   let port;
   const server = httpServer(async (request, response) => {
     const chunks = [];
@@ -43,6 +43,7 @@ async function setup(t, { configured = true, interactive = true, env = {}, appro
       const status = behavior.status.length > 1 ? behavior.status.shift() : behavior.status[0];
       response.end(JSON.stringify(behavior.completeBody ?? { video_id: 'video_test', status, ...(status === 'ready' ? { metadata: behavior.metadata } : {}) }));
     } else if (request.url === `/v1/${(env.VIDEO_READ_PATH ?? 'media/videos/{video_id}/read').replace('{video_id}', 'video_test')}`) {
+      response.statusCode = behavior.readStatus;
       response.end(JSON.stringify(behavior.read ?? { video_id: 'video_test', content: [
         { type: 'text', text: 'Official segment' },
         { type: 'image', mimeType: 'image/png', data: Buffer.from('fake-frame').toString('base64') },
@@ -88,7 +89,7 @@ test('audio_read works alone over real MCP stdio and returns original inline aud
   assert.deepEqual(result.content, [{ type: 'audio', mimeType: 'audio/wav', data: wav.toString('base64') }]);
   assert.equal(f.calls.length, 0);
   assert.equal(f.prompts.length, 1);
-  assert.match(f.prompts[0].message, /connected MCP client.*model\/provider/);
+  assert.match(f.prompts[0].message, /客户端可能会把原音频发给所选模型/);
   assert.match(f.prompts[0].message, new RegExp(String(wav.length)));
   assert.ok(f.prompts[0].message.includes(f.audio));
   assert.deepEqual(f.prompts[0].requestedSchema.required, ['approve']);
@@ -143,18 +144,25 @@ test('no elicitation client cannot read audio or create a video ticket', async t
   assert.equal(f.calls.length, 0);
 });
 
-test('cancelled first video confirmation makes no network requests', async t => {
-  const f = await setup(t, { approve: () => ({ action: 'cancel' }) });
-  errorText(await call(f.client, 'video_get_metadata', { path: f.video }));
-  assert.equal(f.calls.length, 0);
+test('declined or cancelled video confirmation makes no network requests', async t => {
+  for (const action of ['decline', 'cancel']) {
+    const f = await setup(t, { approve: () => ({ action }) });
+    errorText(await call(f.client, 'video_get_metadata', { path: f.video }));
+    assert.equal(f.calls.length, 0);
+    assert.equal(f.prompts.length, 1);
+  }
 });
 
-test('storage destination must also be confirmed before any PUT', async t => {
-  const f = await setup(t, { approve: (_, count) => count === 1 ? { action: 'accept', content: { approve: true } } : { action: 'decline' } });
-  errorText(await call(f.client, 'video_get_metadata', { path: f.video }));
-  assert.equal(f.calls.length, 1); assert.equal(f.calls[0].path, '/v1/media/videos');
-  assert.equal(f.prompts.length, 2); assert.match(f.prompts[1].message, /signed storage http:\/\/127\.0\.0\.1/);
-  assert.ok(!f.prompts[1].message.includes('DO_NOT_EXPOSE'));
+test('video approval covers the upload once without exposing connection addresses', async t => {
+  const f = await setup(t);
+  const result = await call(f.client, 'video_get_metadata', { path: f.video });
+  assert.equal(JSON.parse(result.content[0].text).status, 'ready');
+  assert.equal(f.prompts.length, 1);
+  assert.ok(f.prompts[0].message.includes(f.video));
+  assert.match(f.prompts[0].message, /文件名、大小和格式.*原视频上传到指定的存储服务/);
+  assert.doesNotMatch(f.prompts[0].message, /https?:|127\.0\.0\.1|DO_NOT_EXPOSE|video_test|[12]\/2/);
+  assert.deepEqual(f.prompts[0].requestedSchema.required, ['approve']);
+  assert.equal(f.calls.filter(x => x.method === 'PUT').length, 1);
 });
 
 test('upload is original bounded PUT with auth isolation; metadata and view forward the exact contract', async t => {
@@ -168,7 +176,8 @@ test('upload is original bounded PUT with auth isolation; metadata and view forw
   assert.equal(upload.headers['content-type'], 'video/mp4'); assert.equal(Number(upload.headers['content-length']), mp4.length);
   assert.deepEqual(JSON.parse(f.calls[2].body), {});
   const viewed = await call(f.client, 'video_view', { video_id: 'video_test', start_seconds: 1, end_seconds: 11, fps: 2, resolution: 720 });
-  assert.deepEqual(viewed.content.map(x => x.type), ['text', 'image', 'audio']);
+  assert.deepEqual(viewed.content.map(x => x.type), ['text', 'text', 'image', 'audio']);
+  assert.equal(JSON.parse(viewed.content[0].text).has_more, false);
   assert.deepEqual(JSON.parse(f.calls.at(-1).body), { start_seconds: 1, end_seconds: 11, fps: 2, resolution: 720, modalities: ['frames', 'audio'] });
   assert.equal(f.logs.join(''), '');
 });
@@ -183,7 +192,7 @@ test('processing polls and later retries by video_id without a second upload or 
   assert.equal(JSON.parse(second.content[0].text).status, 'processing');
   const third = await call(f.client, 'video_get_metadata', { video_id: 'video_test' });
   assert.equal(JSON.parse(third.content[0].text).status, 'ready');
-  assert.equal(f.calls.filter(x => x.method === 'PUT').length, 1); assert.equal(f.prompts.length, 2);
+  assert.equal(f.calls.filter(x => x.method === 'PUT').length, 1); assert.equal(f.prompts.length, 1);
 });
 
 test('processing polling reaches ready without reupload', async t => {
@@ -367,7 +376,7 @@ test('large valid inline Base64 does not overflow the regex stack', async t => {
   const { Gateway } = await import('../dist/gateway.js');
   const gateway = new Gateway(loadConfig({ GATEWAY_BASE_URL: `http://127.0.0.1:${f.port}/v1`, GATEWAY_API_KEY: 'test-secret-token' }));
   const content = await gateway.read('video_test', { start_seconds: 0, end_seconds: 1 }, new AbortController().signal);
-  assert.equal(content[0].data.length, 16_000_000);
+  assert.equal(content.find(x => x.type === 'image').data.length, 16_000_000);
 });
 
 test('public CLI exits cleanly on stdin EOF without recursive close or diagnostics', async () => {
@@ -385,7 +394,7 @@ test('video_view supports independent soundtrack or frame reads and rejects unre
       : { type: 'image', mimeType: 'image/png', data: 'YWJj' };
     f.behavior.read = { video_id: 'video_test', content: [media] };
     const result = await call(f.client, 'video_view', { video_id: 'video_test', start_seconds: 0, end_seconds: 1, modalities: [modality] });
-    assert.deepEqual(result.content, [media]);
+    assert.deepEqual(result.content.slice(1), [media]);
     assert.deepEqual(JSON.parse(f.calls.at(-1).body).modalities, [modality]);
   }
   f.behavior.read = { video_id: 'video_test', content: [{ type: 'audio', mimeType: 'audio/wav', data: wav.toString('base64') }] };
@@ -461,7 +470,7 @@ test('video text rejects explicit links and signing data while preserving timest
   }
   const text = '00:00:01.200–00:00:02.000: a person speaks; 24 fps, audio enabled.';
   f.behavior.read = { video_id: 'video_test', content: [{ type: 'text', text }] };
-  assert.deepEqual((await call(f.client, 'video_view', { video_id: 'video_test', start_seconds: 0, end_seconds: 1 })).content, [{ type: 'text', text }]);
+  assert.deepEqual((await call(f.client, 'video_view', { video_id: 'video_test', start_seconds: 0, end_seconds: 1 })).content.slice(1), [{ type: 'text', text }]);
 });
 
 test('video text inspects decoded JSON keys, nested structures and serialized fragments without echoing secrets', async t => {
@@ -483,7 +492,7 @@ test('video text inspects decoded JSON keys, nested structures and serialized fr
   }
   for (const text of ['Metadata: frame 1 at 00:00:01.200; 24 fps.', '{"metadata":{"frame":1,"time":"00:00:01.200"}}', 'Frame details: {"frame":1,"text":"a person speaks"}']) {
     f.behavior.read = { video_id: 'video_test', content: [{ type: 'text', text }] };
-    assert.deepEqual((await call(f.client, 'video_view', { video_id: 'video_test', start_seconds: 0, end_seconds: 1 })).content, [{ type: 'text', text }]);
+    assert.deepEqual((await call(f.client, 'video_view', { video_id: 'video_test', start_seconds: 0, end_seconds: 1 })).content.slice(1), [{ type: 'text', text }]);
   }
 });
 
@@ -493,4 +502,113 @@ test('metadata fields follow the gateway type and range contract instead of acce
   assert.deepEqual(JSON.parse((await call(f.client, 'video_get_metadata', { video_id: 'video_test' })).content[0].text).metadata, {});
   f.behavior.metadata = { duration: 0, duration_seconds: 2.5, fps: 29.97, frame_rate: 1, width: 1920, height: 1080, has_audio: false, audio_channels: 2, sample_rate: 48000, format: 'mp4', mime_type: 'video/mp4' };
   assert.deepEqual(JSON.parse((await call(f.client, 'video_get_metadata', { video_id: 'video_test' })).content[0].text).metadata, f.behavior.metadata);
+});
+
+
+test('MCP audio estimate rejects oversized original audio before consent', async t => {
+  const f = await setup(t, { env: { MAX_MCP_OUTPUT_BYTES: '1024' } });
+  await writeFile(f.audio, Buffer.concat([wav, Buffer.alloc(1024)]));
+  assert.match(errorText(await call(f.client, 'audio_read', { path: f.audio })), /MAX_MCP_OUTPUT_BYTES/);
+  assert.equal(f.prompts.length, 0);
+  assert.equal(f.calls.length, 0);
+});
+
+test('MCP output budget is separate from the gateway network limit', async t => {
+  const f = await setup(t, { env: { MAX_MCP_OUTPUT_BYTES: '1024', MAX_RESPONSE_BYTES: '8192' } });
+  f.behavior.read = { video_id: 'video_test', content: [{ type: 'image', mimeType: 'image/png', data: 'A'.repeat(2048) }] };
+  const message = errorText(await call(f.client, 'video_view', { video_id: 'video_test', start_seconds: 0, end_seconds: 1 }));
+  assert.match(message, /MCP output limit.*video_test.*shorter window.*lower fps or resolution.*audio separately/);
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.prompts.length, 0);
+});
+
+
+test('read HTTP 413 and network cap keep video ID with recoverable guidance', async t => {
+  const f = await setup(t, { env: { MAX_RESPONSE_BYTES: '1024' } });
+  for (const [status, read] of [
+    [413, { error: { code: 'video_media_limit_exceeded', message: 'PRIVATE_DETAILS' } }],
+    [200, { video_id: 'video_test', content: [{ type: 'text', text: 'x'.repeat(2048) }] }],
+  ]) {
+    f.behavior.readStatus = status; f.behavior.read = read;
+    const text = errorText(await call(f.client, 'video_view', { video_id: 'video_test', start_seconds: 0, end_seconds: 1 }));
+    assert.match(text, /Reuse video_id video_test.*shorter window.*Do not upload again/); assert.ok(!text.includes('PRIVATE_DETAILS'));
+  }
+  assert.equal(f.prompts.length, 0); assert.equal(f.calls.length, 2);
+});
+
+
+test('video_view accepts gateway cursors in its schema and rejects raw cursors before traffic', async t => {
+  const f = await setup(t);
+  const tool = (await f.client.listTools()).tools.find(tool => tool.name === 'video_view');
+  assert.equal(tool.inputSchema.properties.cursor.type, 'string');
+  assert.match(tool.inputSchema.properties.cursor.pattern, /vc_/);
+  assert.equal(tool.inputSchema.additionalProperties, false);
+  errorText(await call(f.client, 'video_view', { video_id: 'video_test', start_seconds: 0, end_seconds: 1, cursor: 'PRIVATE' }));
+  assert.equal(f.calls.length, 0); assert.equal(f.prompts.length, 0);
+});
+
+test('video_view over MCP stdio preserves soundtrack bytes beyond the visual endpoint', async t => {
+  const f = await setup(t);
+  const start = 2180; const end = 2188.586; const videoEnd = 2188.5666666666666;
+  const times = [2180, 2182, 2184, 2186, 2188];
+  const soundtrack = { type: 'audio', mimeType: 'audio/wav', data: wav.toString('base64') };
+  for (const modalities of [['frames'], ['frames', 'audio'], ['audio']]) {
+    const frames = modalities.includes('frames') ? times : [];
+    f.behavior.read = { video_id: 'video_test', has_more: false, next_cursor: null, content: [
+      { type: 'text', text: JSON.stringify({ window_seconds: [start, end], frame_count: frames.length,
+        duration_seconds: end, video_duration_seconds: videoEnd, source_fps: 30, has_audio: true,
+        audio_status: modalities.includes('audio') ? 'present' : 'not_requested', timestamp_basis: 'research_fps_grid' }) },
+      ...frames.flatMap(time => [{ type: 'text', text: `Frame at ${time} seconds` }, { type: 'image', mimeType: 'image/png', data: 'YWJj' }]),
+      ...(modalities.includes('audio') ? [{ type: 'text', text: `Audio [${start.toFixed(3)}s, ${end.toFixed(3)}s]` }, soundtrack] : []),
+    ] };
+    const result = await call(f.client, 'video_view', { video_id: 'video_test', start_seconds: start, end_seconds: end, fps: 0.5, modalities });
+    assert.notEqual(result.isError, true);
+    const meta = JSON.parse(result.content[0].text);
+    assert.equal(meta.frame_count, frames.length); assert.equal(meta.has_more, false);
+    assert.deepEqual(meta.window_seconds, [start, end]);
+    if (modalities.includes('audio')) {
+      assert.equal(meta.audio_coverage, 'complete'); assert.deepEqual(meta.audio_ranges, [[start, end]]);
+      assert.deepEqual(result.content.filter(entry => entry.type === 'audio'), [soundtrack]);
+    }
+  }
+  assert.equal(f.prompts.length, 0);
+  assert.equal(f.calls.length, 3);
+  assert.ok(f.calls.every(request => request.path.endsWith('/video_test/read')));
+  for (const request of f.calls) assert.deepEqual([JSON.parse(request.body).start_seconds, JSON.parse(request.body).end_seconds], [start, end]);
+});
+
+test('video_view over MCP stdio retains separate EOFs without a continuation summary and rejects real audio overrun', async t => {
+  const f = await setup(t);
+  const start = 2180; const end = 2191; const split = 2188.567; const audioEnd = 2188.586;
+  const cursor = `vc_${'1'.repeat(32)}`;
+  const soundtrack = { type: 'audio', mimeType: 'audio/wav', data: wav.toString('base64') };
+  const original = { video_id: 'video_test', start_seconds: start, end_seconds: end, fps: 0.5, modalities: ['frames', 'audio'] };
+  f.behavior.read = { video_id: 'video_test', has_more: true, next_cursor: cursor, content: [
+    { type: 'text', text: JSON.stringify({ window_seconds: [start, end], frame_count: 5,
+      duration_seconds: audioEnd, video_duration_seconds: 2188.5666666666666, source_fps: 30,
+      has_audio: true, audio_status: 'present', timestamp_basis: 'research_fps_grid' }) },
+    ...[2180, 2182, 2184, 2186, 2188].flatMap(time => [{ type: 'text', text: `Frame at ${time} seconds` }, { type: 'image', mimeType: 'image/png', data: 'YWJj' }]),
+    { type: 'text', text: `Audio [${start.toFixed(3)}s, ${split.toFixed(3)}s]` }, soundtrack,
+  ] };
+  const first = await call(f.client, 'video_view', original);
+  assert.notEqual(first.isError, true);
+  const meta = JSON.parse(first.content[0].text);
+  assert.equal(meta.audio_coverage, 'partial'); assert.deepEqual(meta.audio_missing_ranges, [[split, audioEnd]]);
+  assert.deepEqual(meta.next_call, { ...original, cursor });
+  f.behavior.read = { video_id: 'video_test', has_more: false, next_cursor: null, content: [
+    { type: 'text', text: `Audio [${split.toFixed(3)}s, ${audioEnd.toFixed(3)}s]` }, soundtrack,
+  ] };
+  const last = await call(f.client, 'video_view', meta.next_call);
+  assert.notEqual(last.isError, true);
+  const final = JSON.parse(last.content[0].text);
+  assert.equal(final.audio_coverage, 'complete'); assert.equal(final.has_more, false);
+  assert.deepEqual(final.audio_ranges, [[start, audioEnd]]);
+  assert.deepEqual(last.content.filter(entry => entry.type === 'audio'), [soundtrack]);
+  assert.deepEqual(last.content.filter(entry => entry.type === 'image'), []);
+  f.behavior.read.content[0].text = `Audio [${start.toFixed(3)}s, ${(audioEnd + 0.002).toFixed(3)}s]`;
+  assert.match(errorText(await call(f.client, 'video_view', { video_id: 'video_test', start_seconds: start,
+    end_seconds: audioEnd, fps: 0.5, modalities: ['audio'] })), /Audio time range leaves the requested window/);
+  assert.equal(f.prompts.length, 0);
+  assert.equal(f.calls.length, 3);
+  assert.ok(f.calls.every(request => request.path.endsWith('/video_test/read')));
 });

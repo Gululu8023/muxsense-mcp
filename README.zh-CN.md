@@ -19,10 +19,10 @@ MuxSense 是独立的本地 MCP 服务，让支持多模态输入的 AI 客户�
 在客户端中添加名为 `muxsense` 的本地 MCP 服务。使用 npm 时，请将以下命令填入客户端的启动设置。
 
 ```sh
-npx -y muxsense-mcp@0.1.0-beta.2
+npx -y muxsense-mcp@latest
 ```
 
-使用 pnpm 时，可将启动命令换为 `pnpm dlx muxsense-mcp@0.1.0-beta.2`。两种方式均由客户端启动进程，通过标准输入输出交换消息，无需单独启动后台服务。请先在[项目发行页](https://github.com/Gululu8023/muxsense-mcp/releases)核对版本。若软件源中找不到该版本，可[从源码运行](#从源码运行)。
+使用 pnpm 时，可将启动命令换为 `pnpm dlx muxsense-mcp@latest`。两种方式均由客户端启动进程，通过标准输入输出交换消息，无需单独启动后台服务。`latest` 是 npm 发布标签，可能与最近发布的版本不同。发布者更新标签后，需重启 MCP 进程以使用标签对应的版本。旧配置若固定了版本号，需先手动改为 `muxsense-mcp@latest`。也可[从源码运行](#从源码运行)。
 
 仅使用音频时，配置启动命令和参数即可。重启客户端后，确认工具列表中有 `audio_read`，再提供 MuxSense 所在设备可访问的本地绝对路径。以下示例使用 Windows 路径。
 
@@ -32,11 +32,13 @@ npx -y muxsense-mcp@0.1.0-beta.2
 
 ## 接入 MuxRelay
 
-在 MuxRelay 管理端或密钥用量页打开「使用密钥」，选择「MuxSense MCP」复制 TOML 或 JSON 配置。首次配置 Codex 时，也可以勾选「同时配置 MuxSense」。已有配置时，仅合并 `muxsense` 对应的部分，保留其他服务。
+在 MuxRelay 管理端打开「使用密钥」，或在密钥用量页打开「客户端配置」。选择 Codex，打开「开启音视频理解支持」后复制组合 TOML 配置。已有 Codex 配置时，仅合并 `mcp_servers.muxsense` 部分，保留其他服务。其他 MCP 客户端请手动使用下方 JSON 示例。
 
-**请妥善保管密钥。** MuxRelay 默认生成的 MuxSense 配置包含完整的 Client Key，即使 Codex 已开启「登录时输入密钥」。请勿分享或提交含密钥的文件。可在复制前切换为环境变量模式。
+**请妥善保管密钥。** 复制的 MCP 配置包含完整的 Client Key，之后将模型服务改用 Codex 登录模式也不会移除 MCP 密钥。请勿分享或提交含密钥的文件。如需通过环境变量传入密钥，请手动使用下方 TOML 示例。
 
 视频功能需要网关地址和 Client Key。显式配置的网关无论公网、内网、域名还是本机均支持 HTTP 和 HTTPS。使用 MuxRelay 时，网关还须有具备视频访问权限的 OpenAI OAuth 账号。上游账号由网关管理，客户端只需提供网关密钥。
+
+`GATEWAY_MODEL` 默认是 `gpt-6.3-astra`，在创建视频时供网关选路和校验权限。修改该值不会切换客户端的对话模型，音视频内容仍由客户端交给当前所选模型理解。
 
 ### Codex 配置（TOML）
 
@@ -45,7 +47,7 @@ npx -y muxsense-mcp@0.1.0-beta.2
 ```toml
 [mcp_servers.muxsense]
 command = "npx"
-args = ["-y", "muxsense-mcp@0.1.0-beta.2"]
+args = ["-y", "muxsense-mcp@latest"]
 startup_timeout_sec = 30
 tool_timeout_sec = 300
 env_vars = ["GATEWAY_API_KEY"]
@@ -64,7 +66,7 @@ GATEWAY_MODEL = "gpt-6.3-astra"
   "mcpServers": {
     "muxsense": {
       "command": "npx",
-      "args": ["-y", "muxsense-mcp@0.1.0-beta.2"],
+      "args": ["-y", "muxsense-mcp@latest"],
       "env": {
         "GATEWAY_BASE_URL": "https://gateway.example/v1",
         "GATEWAY_API_KEY": "YOUR_MUXRELAY_CLIENT_KEY",
@@ -75,7 +77,7 @@ GATEWAY_MODEL = "gpt-6.3-astra"
 }
 ```
 
-**Windows** 下如需通过命令解释器启动 npm，请将上述示例中的 `command` 改为 `"cmd"`，将 `args` 改为 `["/d", "/c", "npx", "-y", "muxsense-mcp@0.1.0-beta.2"]`。其他配置保持不变。
+**Windows** 下 Codex 也可直接使用上述 `"npx"` 配置。仅其他 MCP 客户端需要命令解释器时，才将 `command` 改为 `"cmd"`，将 `args` 改为 `["/d", "/c", "npx", "-y", "muxsense-mcp@latest"]`。其他配置保持不变。
 
 ## 分析视频
 
@@ -83,16 +85,17 @@ GATEWAY_MODEL = "gpt-6.3-astra"
 
 > 请读取 D:/Media/demo.mp4 的视频信息，结合前 20 秒的画面和讲解，按时间顺序列出操作步骤。
 
-1. `video_get_metadata` 先请求授权，将文件名、大小和媒体类型发送至网关。第二次确认上传目标后，MuxSense 使用签名地址将原始视频直接上传至存储服务。网关密钥和 Cookie 不会随文件发送。
+1. `video_get_metadata` 仅请求一次授权，允许将文件名、大小和媒体类型发送至已配置网关，并将原始视频直传指定签名存储。表单保留完整本地路径、格式和大小，不显示连接地址，拒绝时不会发送网络请求。网关密钥和 Cookie 不会随文件发送，后续媒体交给当前客户端和模型。
 2. 若状态为 `processing`，使用返回的 `video_id` 继续查询，无需重新上传。MuxRelay 的视频 ID 自创建起一小时内有效，后续请求须使用原 Client Key。
-3. 状态变为 `ready` 后，调用 `video_view` 读取所需片段。默认同时读取画面与音轨。单次最长 60 秒，最多 60 帧，长视频请分段读取。
+3. 状态变为 `ready` 后，调用 `video_view` 读取所需片段。默认同时读取画面与音轨。每个时间窗最长 60 秒，最多 60 帧，每次只返回一页媒体，也可能只有音频。完整分析时，按首条 JSON 中的 `next_call` 继续，直到 `has_more=false`；也可提前停止。官方游标续页须保持全部原参数（含 modalities）不变，仅使用返回的 `vc_` 令牌一次；旧网关保留时间续读。始终使用同一 `video_id`，保留 `audio_next_call` 中尚未完成的原窗音轨待办，音轨按时间标签分块交付，画面已齐后仍可能继续；检查 `audio_coverage` 与 `audio_missing_ranges`，完整覆盖后才算取音完成。已覆盖的重复块被过滤，新块原样保留。部分或 `pending` 音轨不代表静音。长视频请分窗读取。
 
 ## 隐私与限制
 
 - 每次读取或上传本地文件都需要重新授权。拒绝、取消、确认超时或客户端无法展示表单时，MuxSense 会停止操作。请在传输期间保持文件不变。
 - MuxSense 只使用显式传入的环境变量，不读取 Codex 登录文件、浏览器 Cookie 或其他客户端凭据。
-- 默认限制为音频 20 MiB、视频 512 MiB、单次网关响应 32 MiB。音频以原始格式完整返回。客户端消息大小和模型输入限制可能更低。
-- Beta 阶段，实际视频处理能力取决于网关和上游账号权限。请使用本地绝对路径，附件拖放能否提供可访问的路径取决于客户端。
+- 默认限制为音频 20 MiB、视频 512 MiB、单次网关响应 32 MiB，以及完整 MCP JSON-RPC 工具响应 7 MiB（`MAX_MCP_OUTPUT_BYTES`，可设为 1 KiB 至 32 MiB）。独立音频在确认和读取内容前核算 Base64 输出大小，符合限制时以原始格式完整返回。视频输出过大时，使用同一 ID 缩短窗口、降低帧率或分辨率，或单独读取音轨。客户端消息大小和模型输入限制可能更低。
+- 存储使用 HTTPS，默认接受公网 DNS 及域名解析中的常用 `198.18.0.0/15` Fake-IP 网段。设 [`ALLOW_STORAGE_FAKE_IP=false`](docs/configuration.zh-CN.md#fake-ip-dns-兼容) 可恢复仅接受公网 DNS，证书校验和 DNS 固定仍保留。
+- 视频处理能力取决于网关和上游账号权限。请使用本地绝对路径，附件拖放能否提供可访问的路径取决于客户端。
 
 详见[配置参考](docs/configuration.zh-CN.md)和[工具调用与故障处理](docs/tools.zh-CN.md)。[提交问题](https://github.com/Gululu8023/muxsense-mcp/issues)时请附上客户端、模型及版本信息，并移除密钥、签名链接、本地路径和私人媒体内容。
 
@@ -106,6 +109,8 @@ npm run build
 ```
 
 在客户端配置中将 `command` 改为 `"node"`，将 `args` 改为仅包含编译入口绝对路径的数组，例如 `["D:/Projects/muxsense-mcp/dist/cli.js"]`。其余环境变量保持不变。
+
+本地开发可使用[源码热重载](docs/configuration.zh-CN.md#开发源码热重载)，后续工具调用会加载源码修改，MCP 连接保持不变。正式安装包仍使用编译后的服务。
 
 项目基于 TypeScript 和官方 MCP SDK 开发。`npm test` 使用本地模拟网关验证工具行为，`npm pack` 生成包含编译产物、文档和许可证的安装包。自动化测试不调用真实上游账号。
 

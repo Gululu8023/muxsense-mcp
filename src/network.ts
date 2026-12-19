@@ -5,7 +5,7 @@ import { request as httpsRequest } from 'node:https';
 import { once } from 'node:events';
 import type { Config } from './config.js';
 import { isLoopbackHost } from './config.js';
-import { checkAbort, fail, SafeError, RecoverableError, RemoteError, type GatewayErrorCode } from './errors.js';
+import { checkAbort, fail, ResponseLimitError, RecoverableError, RemoteError, GATEWAY_ERROR_CODES, STORAGE_ERROR_CODES, STORAGE_ERROR_HEADERS, type GatewayErrorCode, type StorageErrorCode, type StorageErrorHeader } from './errors.js';
 
 function remoteFailure(error: unknown): never {
   if (error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
@@ -18,8 +18,35 @@ function knownCode(bytes: Buffer): GatewayErrorCode | undefined {
   try {
     const value: unknown = JSON.parse(bytes.toString('utf8'));
     if (!value || typeof value !== 'object' || !('error' in value) || !value.error || typeof value.error !== 'object' || !('code' in value.error)) return undefined;
-    return value.error.code === 'video_expired' || value.error.code === 'video_not_ready' ? value.error.code : undefined;
+    const codeValue = value.error.code;
+    return GATEWAY_ERROR_CODES.find(code => code === codeValue);
   } catch { return undefined; }
+}
+
+function storageErrorCode(value: unknown): StorageErrorCode | undefined {
+  return STORAGE_ERROR_CODES.find(code => code === value);
+}
+
+function knownStorageCode(bytes: Buffer): StorageErrorCode | undefined {
+  const text = bytes.toString('utf8');
+  try {
+    const value: unknown = JSON.parse(text);
+    if (!value || typeof value !== 'object' || !('error' in value) || !value.error || typeof value.error !== 'object' || !('code' in value.error)) return undefined;
+    return storageErrorCode(value.error.code);
+  } catch {
+    // Recognize only a simple bounded XML error envelope; never expand entities
+    // or expose message, request ID, URL, arbitrary header names or other fields.
+    return storageErrorCode(/^\s*(?:<\?xml[^?]*\?>\s*)?<Error>\s*<Code>([A-Za-z]{1,64})<\/Code>/.exec(text)?.[1]);
+  }
+}
+
+function knownMissingHeader(bytes: Buffer): StorageErrorHeader | undefined {
+  const text = bytes.toString('utf8');
+  if (!/^\s*(?:<\?xml[^?]*\?>\s*)?<Error>/.test(text)) return undefined;
+  const name = /<HeaderName>([A-Za-z-]{1,64})<\/HeaderName>/.exec(text)?.[1]?.toLowerCase();
+  // The body is already bounded; return a canonical fixed name, never its value
+  // or any unrecognized response text, even for a MissingRequiredHeader error.
+  return STORAGE_ERROR_HEADERS.find(header => header.toLowerCase() === name);
 }
 
 function publicAddress(address: string): boolean {
@@ -52,6 +79,22 @@ export function validateDestination(url: URL, storage = false, allowHttpStorageL
   if (storage && host.toLowerCase() === 'localhost' && !loopback) fail('Unsafe network destination refused.');
 }
 
+export function validateStorageAddresses(url: URL, addresses: readonly { address: string }[], allowFakeIp = true, allowHttpStorageLoopback = false): void {
+  validateDestination(url, true, allowHttpStorageLoopback);
+  const host = url.hostname.replace(/^\[|\]$/g, '');
+  const normalized = host.toLowerCase().replace(/\.$/, '');
+  const localName = normalized === 'localhost' || normalized.endsWith('.localhost');
+  const loopback = allowHttpStorageLoopback && isLoopbackHost(url.hostname);
+  // Fake-IP is a narrow local DNS/proxy compatibility exception, never a
+  // general private-address override. TLS still authenticates the original
+  // domain and requestBytes pins this validated DNS answer for the connection.
+  const fakeDomain = allowFakeIp && url.protocol === 'https:' && !isIP(host) && !localName;
+  const fakeAddress = (address: string): boolean => isIP(address) === 4 && /^198\.(?:18|19)\./.test(address);
+  if (!addresses.length || (localName && !loopback) || addresses.some(({ address }) => !publicAddress(address)
+    && !(fakeDomain && fakeAddress(address)) && !(loopback && isLoopbackHost(address))))
+    fail('Unsafe network destination refused.');
+}
+
 export async function raceAbort<T>(operation: Promise<T>, signal: AbortSignal): Promise<T> {
   let listener: (() => void) | undefined;
   try {
@@ -76,15 +119,15 @@ interface RequestSpec {
 
 export async function requestBytes(url: URL, spec: RequestSpec, config: Config, parent: AbortSignal, allowHttpStorageLoopback = false): Promise<Buffer> {
   validateDestination(url, spec.storage, allowHttpStorageLoopback);
+  const stage = spec.storage ? 'storage-upload' : 'gateway';
   const local = new AbortController();
   const signal = AbortSignal.any([parent, local.signal, AbortSignal.timeout(config.requestTimeoutMs)]);
   const host = url.hostname.replace(/^\[|\]$/g, '');
   const addresses = await raceAbort(lookup(host, { all: true, verbatim: true }), signal).catch(remoteFailure);
-  const loopback = (!spec.storage || allowHttpStorageLoopback) && isLoopbackHost(url.hostname);
-  // The explicitly configured gateway may use HTTP or HTTPS on public or private
-  // networks. Only dynamically supplied storage targets require public IPs.
-  if (!addresses.length || (spec.storage && addresses.some(({ address }) => !publicAddress(address) && !(loopback && isLoopbackHost(address)))))
-    fail('Unsafe network destination refused.');
+  // Explicit gateways retain their configured network policy. Missing fields
+  // in older runtime configs use the validator's default, preserving false.
+  if (!addresses.length) fail('Unsafe network destination refused.');
+  if (spec.storage) validateStorageAddresses(url, addresses, config.allowStorageFakeIp, allowHttpStorageLoopback);
   const pinned = addresses[0]!;
   checkAbort(signal);
   const request = (url.protocol === 'https:' ? httpsRequest : httpRequest)(url, {
@@ -102,6 +145,7 @@ export async function requestBytes(url: URL, spec: RequestSpec, config: Config, 
       request.on('response', incoming => {
         const status = incoming.statusCode ?? 0;
         const failed = status < 200 || status >= 300;
+        const headerCode = failed && spec.storage ? storageErrorCode(incoming.headers['x-ms-error-code']) : undefined;
         // Read a small bounded error envelope only to recognize documented
         // codes. Never retain or expose arbitrary upstream messages or links.
         const limit = failed ? Math.min(config.maxResponseBytes, 64 * 1024) : config.maxResponseBytes;
@@ -112,13 +156,16 @@ export async function requestBytes(url: URL, spec: RequestSpec, config: Config, 
           size += chunk.length;
           if (size > limit) {
             incoming.destroy();
-            reject(failed ? new RemoteError(status) : new SafeError('Remote response exceeds the configured limit.'));
+            reject(failed ? new RemoteError(status, stage, headerCode) : new ResponseLimitError('Remote response exceeds the configured limit.'));
           } else chunks.push(chunk);
         });
         incoming.on('end', () => {
           const bytes = Buffer.concat(chunks);
-          if (failed) reject(new RemoteError(status, spec.storage ? undefined : knownCode(bytes)));
-          else resolve(bytes);
+          if (failed) {
+            const code = spec.storage ? headerCode ?? knownStorageCode(bytes) : knownCode(bytes);
+            const missingHeader = spec.storage && code === 'MissingRequiredHeader' ? knownMissingHeader(bytes) : undefined;
+            reject(new RemoteError(status, stage, code, missingHeader));
+          } else resolve(bytes);
         });
       });
     });
