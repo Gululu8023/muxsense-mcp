@@ -1,6 +1,6 @@
 # MuxSense MCP
 
-[English](README.md) · [配置参考](docs/configuration.zh-CN.md) · [工具与接口](docs/tools.zh-CN.md) · [问题反馈](https://github.com/Gululu8023/muxsense-mcp/issues)
+[English](README.md) · [配置参考](docs/configuration.zh-CN.md) · [工具与接口](docs/tools.zh-CN.md) · [问题反馈](https://github.com/Gululu8023/muxsense-mcp/issues) · [LINUX DO](https://linux.do)
 
 MuxSense 是独立的本地 MCP 服务，让支持多模态输入的 AI 客户端读取录音、查看视频画面并收听音轨。你可以让当前模型整理会议录音，或对照演示视频中的操作与讲解，分析指定片段。
 

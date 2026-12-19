@@ -1,6 +1,6 @@
 # MuxSense MCP
 
-[简体中文](https://github.com/Gululu8023/muxsense-mcp/blob/main/README.zh-CN.md) · [Configuration](https://github.com/Gululu8023/muxsense-mcp/blob/main/docs/configuration.md) · [Tools and API](https://github.com/Gululu8023/muxsense-mcp/blob/main/docs/tools.md) · [GitHub](https://github.com/Gululu8023/muxsense-mcp)
+[简体中文](https://github.com/Gululu8023/muxsense-mcp/blob/main/README.zh-CN.md) · [Configuration](https://github.com/Gululu8023/muxsense-mcp/blob/main/docs/configuration.md) · [Tools and API](https://github.com/Gululu8023/muxsense-mcp/blob/main/docs/tools.md) · [GitHub](https://github.com/Gululu8023/muxsense-mcp) · [LINUX DO](https://linux.do)
 
 MuxSense is a standalone MCP server that gives a multimodal AI client access to local recordings, video frames, and soundtracks. Ask your model to summarize a meeting recording or compare what a presenter says with the actions shown in a video.
 
